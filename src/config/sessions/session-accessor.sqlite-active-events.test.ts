@@ -22,7 +22,17 @@ import {
   readSessionTranscriptHistoryEventById as readSessionTranscriptMessageEventById,
 } from "./session-accessor.sqlite-history-events.js";
 import { runExclusiveSqliteSessionWrite } from "./session-accessor.sqlite-scope.js";
-import { appendTranscriptEventsInTransaction } from "./session-accessor.sqlite-transcript-store.js";
+import {
+  appendTranscriptEventInTransaction,
+  appendTranscriptEventsInTransaction,
+} from "./session-accessor.sqlite-transcript-store.js";
+import {
+  appendPreparedSessionTranscriptProjectionChunkInTransaction,
+  claimPreparedSessionTranscriptProjectionInTransaction,
+  deletePreparedSessionTranscriptProjectionChunkInTransaction,
+  finalizePreparedSessionTranscriptProjectionInTransaction,
+  prepareSessionTranscriptProjection,
+} from "./session-transcript-projection-rebuild.js";
 import {
   reconcileSessionTranscriptIndexes,
   startSessionTranscriptIndexReconcile,
@@ -319,6 +329,127 @@ describe("SQLite active transcript event projection", () => {
         .prepare("SELECT needs_rebuild FROM session_transcript_index_state WHERE session_id = ?")
         .get(scope.sessionId),
     ).toEqual({ needs_rebuild: 0 });
+  });
+
+  it("claims and publishes a bounded append-only tail that lands after preparation", async () => {
+    await persistSessionTranscriptTurn(scope, {
+      messages: [{ eventId: "root", parentId: null, message: { role: "user", content: "root" } }],
+      touchSessionEntry: false,
+    });
+    const databaseOptions = { agentId: scope.agentId, env: scope.env };
+    const database = openOpenClawAgentDatabase(databaseOptions);
+    database.db
+      .prepare("UPDATE session_transcript_index_state SET needs_rebuild = 1 WHERE session_id = ?")
+      .run(scope.sessionId);
+    const plan = prepareSessionTranscriptProjection(database.db, scope.sessionId);
+    expect(plan).toBeDefined();
+
+    runOpenClawAgentWriteTransaction((writeDatabase) => {
+      for (let index = 0; index < 10; index += 1) {
+        appendTranscriptEventInTransaction(
+          writeDatabase,
+          scope,
+          {
+            type: "message",
+            id: `racing-append-${index}`,
+            parentId: index === 0 ? "root" : `racing-append-${index - 1}`,
+            message: { role: "assistant", content: `arrived after preparation ${index}` },
+          },
+          { scheduleProjectionReconcile: false },
+        );
+      }
+    }, databaseOptions);
+
+    const claimId = -42;
+    expect(
+      runOpenClawAgentWriteTransaction(
+        (writeDatabase) =>
+          claimPreparedSessionTranscriptProjectionInTransaction(writeDatabase.db, plan!, claimId),
+        databaseOptions,
+      ),
+    ).toBe(true);
+    expect(
+      runOpenClawAgentWriteTransaction((writeDatabase) => {
+        const deleted = deletePreparedSessionTranscriptProjectionChunkInTransaction(
+          writeDatabase.db,
+          { claimId, maxRowsPerTable: 512, sessionId: scope.sessionId },
+        );
+        expect(deleted).toEqual({ hasMore: false, owned: true });
+        return appendPreparedSessionTranscriptProjectionChunkInTransaction(writeDatabase.db, {
+          activeRows: plan!.activeRows,
+          claimId,
+          ftsRows: plan!.ftsRows,
+          sessionId: scope.sessionId,
+        });
+      }, databaseOptions),
+    ).toBe(true);
+    expect(
+      runOpenClawAgentWriteTransaction(
+        (writeDatabase) =>
+          finalizePreparedSessionTranscriptProjectionInTransaction(
+            writeDatabase.db,
+            plan!,
+            claimId,
+          ),
+        databaseOptions,
+      ),
+    ).toBe(true);
+
+    expect(readSessionTranscriptMessageEventCount(scope)).toBe(11);
+    expect(
+      database.db
+        .prepare(
+          "SELECT indexed_seq, needs_rebuild, active_message_count FROM session_transcript_index_state WHERE session_id = ?",
+        )
+        .get(scope.sessionId),
+    ).toEqual({
+      active_message_count: 11,
+      indexed_seq: plan!.sourceIndexedSeq + 10,
+      needs_rebuild: 0,
+    });
+  });
+
+  it("rejects an oversized append tail before replacing the existing projection", async () => {
+    await persistSessionTranscriptTurn(scope, {
+      messages: [{ eventId: "root", parentId: null, message: { role: "user", content: "root" } }],
+      touchSessionEntry: false,
+    });
+    const databaseOptions = { agentId: scope.agentId, env: scope.env };
+    const database = openOpenClawAgentDatabase(databaseOptions);
+    database.db
+      .prepare("UPDATE session_transcript_index_state SET needs_rebuild = 1 WHERE session_id = ?")
+      .run(scope.sessionId);
+    const plan = prepareSessionTranscriptProjection(database.db, scope.sessionId);
+    expect(plan).toBeDefined();
+
+    runOpenClawAgentWriteTransaction((writeDatabase) => {
+      appendTranscriptEventInTransaction(
+        writeDatabase,
+        scope,
+        {
+          type: "message",
+          id: "oversized-tail",
+          parentId: "root",
+          message: { role: "assistant", content: "x".repeat(257 * 1024) },
+        },
+        { scheduleProjectionReconcile: false },
+      );
+    }, databaseOptions);
+
+    expect(
+      runOpenClawAgentWriteTransaction(
+        (writeDatabase) =>
+          claimPreparedSessionTranscriptProjectionInTransaction(writeDatabase.db, plan!, -43),
+        databaseOptions,
+      ),
+    ).toBe(false);
+    expect(
+      database.db
+        .prepare(
+          "SELECT indexed_seq, needs_rebuild FROM session_transcript_index_state WHERE session_id = ?",
+        )
+        .get(scope.sessionId),
+    ).toEqual({ indexed_seq: plan!.sourceIndexedSeq, needs_rebuild: 1 });
   });
 
   it("projects reset kept-tail and post-boundary messages without rewriting raw positions", async () => {
