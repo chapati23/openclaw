@@ -1419,6 +1419,14 @@ producer `qa-evidence.json`. When `qa suite` is reached through `qa run
 --qa-profile`, the same `qa-evidence.json` also includes the profile
 scorecard summary for the selected taxonomy categories.
 
+Quality and Completeness reviews use separate category-level provenance in
+`qa/maturity-scores.yaml`. Each reviewed category records a `changed`,
+`confirmed`, or `blocked` disposition with its source ref, evidence refs, and
+rationale. Omitted review metadata counts as `not-reviewed`; the aggregate
+review remains incomplete until every category is changed or confirmed. This
+prevents a timestamp-only score refresh from being reported as a completed
+review.
+
 `qa confidence-report` keeps `productImpact` and `qaImpact` annotations in their
 own Markdown table cells, collapsing whitespace for display. The JSON summary
 preserves the annotation values, including internal line breaks.

@@ -98,6 +98,43 @@ const qaMaturityScoreLastRunSchema = z.strictObject({
   process_version: z.number().int().positive().optional(),
 });
 
+const qaMaturityScoreReviewDispositionSchema = z.enum([
+  "changed",
+  "confirmed",
+  "blocked",
+  "not-reviewed",
+]);
+
+const qaMaturityScoreCategoryReviewSchema = z
+  .strictObject({
+    disposition: qaMaturityScoreReviewDispositionSchema,
+    reviewed_at: z.iso.date().optional(),
+    reviewed_ref: z.string().trim().min(1).optional(),
+    evidence_refs: z.array(z.string().trim().min(1)).min(1).optional(),
+    rationale: z.string().trim().min(1).optional(),
+  })
+  .superRefine((review, ctx) => {
+    if (review.disposition === "not-reviewed") {
+      return;
+    }
+    for (const field of ["reviewed_at", "reviewed_ref", "rationale"] as const) {
+      if (!review[field]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [field],
+          message: `${review.disposition} reviews require ${field}`,
+        });
+      }
+    }
+    if (!review.evidence_refs) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["evidence_refs"],
+        message: `${review.disposition} reviews require evidence_refs`,
+      });
+    }
+  });
+
 const qaMaturityScoreCategoryLtsSchema = z.strictObject({
   supported: z.boolean(),
   reason: z.string().trim().min(1).optional(),
@@ -115,6 +152,7 @@ const qaMaturityScoreCategorySchema = z.strictObject({
   ...qaMaturityLegacyCoverageShape,
   ...qaMaturityScoreBundleShape,
   lts: qaMaturityScoreCategoryLtsSchema,
+  review: qaMaturityScoreCategoryReviewSchema.optional(),
 });
 
 const qaMaturityScoreSurfaceSchema = z.strictObject({
@@ -135,19 +173,127 @@ const qaMaturityScoreSurfaceSchema = z.strictObject({
   last_score_run: qaMaturityScoreLastRunSchema.optional(),
 });
 
-const qaMaturityScoresSchema = z.strictObject({
-  version: z.literal(1),
-  process_version: z.number().int().positive(),
+const qaMaturityScoreReviewSummarySchema = z.strictObject({
+  status: z.enum(["complete", "incomplete"]),
+  reviewed_at: z.iso.date().optional(),
+  reviewed_ref: z.string().trim().min(1).optional(),
   counts: z.strictObject({
-    active_surfaces: z.number().int().nonnegative(),
-    category_scores: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+    changed: z.number().int().nonnegative(),
+    confirmed: z.number().int().nonnegative(),
+    blocked: z.number().int().nonnegative(),
+    not_reviewed: z.number().int().nonnegative(),
   }),
-  rollups: z.strictObject({
-    surface_average: qaMaturityScoreBundleSchema,
-    category_average: qaMaturityScoreBundleSchema,
-  }),
-  surfaces: z.array(qaMaturityScoreSurfaceSchema),
 });
+
+export const qaMaturityScoresSchema = z
+  .strictObject({
+    version: z.literal(1),
+    process_version: z.number().int().positive(),
+    counts: z.strictObject({
+      active_surfaces: z.number().int().nonnegative(),
+      category_scores: z.number().int().nonnegative(),
+    }),
+    rollups: z.strictObject({
+      surface_average: qaMaturityScoreBundleSchema,
+      category_average: qaMaturityScoreBundleSchema,
+    }),
+    review: qaMaturityScoreReviewSummarySchema.optional(),
+    surfaces: z.array(qaMaturityScoreSurfaceSchema),
+  })
+  .superRefine((scores, ctx) => {
+    if (!scores.review) {
+      if (scores.process_version >= 4) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["review"],
+          message: "process_version 4 requires score review provenance",
+        });
+      }
+      return;
+    }
+    const categoryReviews = scores.surfaces.flatMap((surface) =>
+      surface.categories.map((category) => category.review),
+    );
+    const dispositions = categoryReviews.map((review) => review?.disposition ?? "not-reviewed");
+    const expected = {
+      total: dispositions.length,
+      changed: dispositions.filter((value) => value === "changed").length,
+      confirmed: dispositions.filter((value) => value === "confirmed").length,
+      blocked: dispositions.filter((value) => value === "blocked").length,
+      not_reviewed: dispositions.filter((value) => value === "not-reviewed").length,
+    };
+    for (const [field, value] of Object.entries(expected)) {
+      if (scores.review.counts[field as keyof typeof expected] !== value) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["review", "counts", field],
+          message: `must equal derived category review count ${value}`,
+        });
+      }
+    }
+    const reviewedCategories = categoryReviews.filter(
+      (review): review is z.infer<typeof qaMaturityScoreCategoryReviewSchema> =>
+        review !== undefined && review.disposition !== "not-reviewed",
+    );
+    const latestReviewedAt = reviewedCategories
+      .map((review) => review.reviewed_at)
+      .filter((value): value is string => Boolean(value))
+      .toSorted((left, right) => left.localeCompare(right))
+      .at(-1);
+    if (scores.review.reviewed_at !== latestReviewedAt) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["review", "reviewed_at"],
+        message: latestReviewedAt
+          ? `must equal latest category review date ${latestReviewedAt}`
+          : "must be omitted when no categories are reviewed",
+      });
+    }
+    const latestReviewedRefs = new Set(
+      reviewedCategories
+        .filter((review) => review.reviewed_at === latestReviewedAt)
+        .map((review) => review.reviewed_ref)
+        .filter((value): value is string => Boolean(value)),
+    );
+    if (
+      (latestReviewedRefs.size === 0 && scores.review.reviewed_ref !== undefined) ||
+      (latestReviewedRefs.size > 0 && !latestReviewedRefs.has(scores.review.reviewed_ref ?? ""))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["review", "reviewed_ref"],
+        message:
+          latestReviewedRefs.size > 0
+            ? "must match a category reviewed at the latest review date"
+            : "must be omitted when no categories are reviewed",
+      });
+    }
+    if (scores.review.status === "complete") {
+      if (expected.blocked > 0 || expected.not_reviewed > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["review", "status"],
+          message: "complete reviews cannot contain blocked or not-reviewed categories",
+        });
+      }
+      for (const field of ["reviewed_at", "reviewed_ref"] as const) {
+        if (!scores.review[field]) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["review", field],
+            message: `complete reviews require ${field}`,
+          });
+        }
+      }
+    } else if (expected.blocked === 0 && expected.not_reviewed === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["review", "status"],
+        message: "fully reviewed scorecards must use complete status",
+      });
+    }
+  });
 
 const qaMaturityFeatureSchema = z.object({
   name: z.string().trim().min(1),

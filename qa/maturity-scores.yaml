@@ -1,8 +1,18 @@
 version: 1
-process_version: 3
+process_version: 4
 counts:
   active_surfaces: 50
   category_scores: 280
+review:
+  status: incomplete
+  reviewed_at: 2026-09-08
+  reviewed_ref: openclaw@22d6219be8f2e82676331088fc6133768b3f3401
+  counts:
+    total: 280
+    changed: 0
+    confirmed: 5
+    blocked: 0
+    not_reviewed: 275
 rollups:
   surface_average:
     quality:
@@ -1866,8 +1876,8 @@ surfaces:
       status: complete
       completed_at: 2026-09-08
       by: codex
-      source_ref: openclaw@da37d47920d102044a4cb33f8cd688b4abc3c2a6
-      process_version: 3
+      source_ref: openclaw@22d6219be8f2e82676331088fc6133768b3f3401
+      process_version: 4
     categories:
       - name: App Distribution
         quality:
@@ -1880,6 +1890,15 @@ surfaces:
           supported: false
           reason: none
           human_override: false
+        review:
+          disposition: confirmed
+          reviewed_at: 2026-09-08
+          reviewed_ref: openclaw@22d6219be8f2e82676331088fc6133768b3f3401
+          evidence_refs:
+            - docs/platforms/linux.md
+            - apps/linux/README.md
+            - .github/workflows/linux-app-release.yml
+          rationale: Stable releases ship Debian and AppImage bundles with checksums and signed update metadata.
       - name: Gateway Connectivity
         quality:
           score: 74
@@ -1891,6 +1910,14 @@ surfaces:
           supported: false
           reason: none
           human_override: false
+        review:
+          disposition: confirmed
+          reviewed_at: 2026-09-08
+          reviewed_ref: openclaw@22d6219be8f2e82676331088fc6133768b3f3401
+          evidence_refs:
+            - docs/platforms/linux.md
+            - apps/linux/src-tauri/src/gateway.rs
+          rationale: The app supports managed local Gateways plus discovered, direct, SSH-tunneled, and authenticated remote connections.
       - name: Chat and Sessions
         quality:
           score: 68
@@ -1902,6 +1929,14 @@ surfaces:
           supported: false
           reason: none
           human_override: false
+        review:
+          disposition: confirmed
+          reviewed_at: 2026-09-08
+          reviewed_ref: openclaw@22d6219be8f2e82676331088fc6133768b3f3401
+          evidence_refs:
+            - docs/platforms/linux.md
+            - apps/linux/src-tauri/src/quick_chat.rs
+          rationale: Native Quick Chat covers the selected agent's main session and reconnect states but remains narrower than the full Control UI chat workflow.
       - name: Desktop Capabilities
         quality:
           score: 64
@@ -1913,6 +1948,14 @@ surfaces:
           supported: false
           reason: none
           human_override: false
+        review:
+          disposition: confirmed
+          reviewed_at: 2026-09-08
+          reviewed_ref: openclaw@22d6219be8f2e82676331088fc6133768b3f3401
+          evidence_refs:
+            - docs/platforms/linux.md
+            - extensions/linux-node
+          rationale: Tray, notification, device, and node capabilities ship, while embedded WebKitGTK microphone capture and native Talk remain incomplete.
       - name: Status and Diagnostics
         quality:
           score: 72
@@ -1924,6 +1967,14 @@ surfaces:
           supported: false
           reason: none
           human_override: false
+        review:
+          disposition: confirmed
+          reviewed_at: 2026-09-08
+          reviewed_ref: openclaw@22d6219be8f2e82676331088fc6133768b3f3401
+          evidence_refs:
+            - docs/platforms/linux.md
+            - apps/linux/src-tauri/src/tray.rs
+          rationale: The app exposes connection, pairing, authentication, TLS, tray, runtime, sleep/wake, and systemd recovery states.
   - id: wsl
     name: Windows via WSL2
     family: platform-app

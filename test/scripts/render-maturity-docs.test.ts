@@ -501,5 +501,10 @@ describe("maturity docs renderer CLI", () => {
     );
     expect(scorecard).toContain("Coverage Experimental - 0%");
     expect(scorecard).toContain("end-to-end coverage above 90%");
+    expect(scorecard).toContain("## Score review provenance");
+    expect(scorecard).toContain("**Incomplete:** 5 of 280 categories reviewed");
+    expect(scorecard).toContain("0 changed, 5 confirmed");
+    expect(scorecard).toContain("Updating timestamps alone does not complete a review");
+    expect(scorecard).not.toContain("> Last updated:");
   });
 });

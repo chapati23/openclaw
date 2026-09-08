@@ -93,14 +93,24 @@ When asked to score or refresh a surface:
 4. Prefer existing release profile `qa-evidence.json` artifacts for executed
    proof.
 5. Update `qa/maturity-scores.yaml` only for Quality, Completeness, and LTS
-   review state backed by public or redacted artifact evidence.
-6. Run the schema validation command from this skill.
-7. Run `pnpm check:docs` if docs prose changed, and focused QA coverage checks
+   review state backed by public or redacted artifact evidence. Set each reviewed
+   category's `review.disposition` to `changed`, `confirmed`, or `blocked`, and
+   record its review date, source ref, rationale, and evidence refs. Categories
+   without that proof remain `not-reviewed` (an omitted category review is also
+   counted as `not-reviewed`).
+6. Recompute the root `review.counts`. Set `review.status: complete` only when
+   every category is `changed` or `confirmed`; blocked or not-reviewed
+   categories keep the review incomplete.
+7. Run the schema validation command from this skill.
+8. Run `pnpm check:docs` if docs prose changed, and focused QA coverage checks
    if coverage IDs or profile membership changed.
 
 For subjective score changes, make the smallest defensible edit and leave the
 evidence path in the PR or task summary. Keep manual prose in current docs and
 keep score data in `qa/maturity-scores.yaml`.
+
+Do not advance score-review timestamps or source refs without category
+dispositions. A schema-valid timestamp-only rewrite is not a completed review.
 
 ## Default Completeness Process
 

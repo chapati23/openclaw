@@ -39,6 +39,13 @@ Use this page to answer one question: which OpenClaw surfaces are credible choic
 
 Coverage is deliberately evidence-led: an area does not become "ready" just because the implementation exists. It is not an input to the maturity score, but OpenClaw aims to keep end-to-end coverage above 90% for mature Stable-or-better features over time.
 
+## Score review provenance
+
+**Incomplete:** 5 of 280 categories reviewed - 0 changed, 5 confirmed, blocked categories: 0, and 275 not reviewed.
+Latest category review: 2026-09-08.
+
+A complete score review requires an evidence-backed `changed` or `confirmed` disposition for every category. Updating timestamps alone does not complete a review.
+
 ## Score bands
 
 <div className="maturity-band-list">
@@ -2790,5 +2797,3 @@ Open a surface to inspect the evidence state of each category. The list stays co
   </Accordion>
 
 </AccordionGroup>
-
-> Last updated: 2026-09-08

@@ -648,11 +648,25 @@ function renderScoreBands(): string[] {
 }
 
 function latestScoreRunDate(scores: QaMaturityScores): string | undefined {
-  const dates = scores.surfaces
-    .map((surface) => surface.last_score_run?.completed_at)
-    .filter((date): date is string => Boolean(date))
-    .toSorted((left, right) => left.localeCompare(right));
-  return dates.at(-1);
+  return scores.review?.status === "complete" ? scores.review.reviewed_at : undefined;
+}
+
+function renderScoreReviewSummary(scores: QaMaturityScores): string[] {
+  const review = scores.review;
+  if (!review) {
+    return [];
+  }
+  const reviewed = review.counts.changed + review.counts.confirmed;
+  const status = review.status === "complete" ? "Complete" : "Incomplete";
+  return [
+    "## Score review provenance",
+    "",
+    `**${status}:** ${reviewed} of ${review.counts.total} categories reviewed - ${review.counts.changed} changed, ${review.counts.confirmed} confirmed, blocked categories: ${review.counts.blocked}, and ${review.counts.not_reviewed} not reviewed.`,
+    ...(review.reviewed_at ? [`Latest category review: ${review.reviewed_at}.`] : []),
+    "",
+    "A complete score review requires an evidence-backed `changed` or `confirmed` disposition for every category. Updating timestamps alone does not complete a review.",
+    "",
+  ];
 }
 
 function frontmatter(title: string, summary: string): string[] {
@@ -1098,6 +1112,7 @@ function renderMaturityScorecard({
     "",
     'Coverage is deliberately evidence-led: an area does not become "ready" just because the implementation exists. It is not an input to the maturity score, but OpenClaw aims to keep end-to-end coverage above 90% for mature Stable-or-better features over time.',
     "",
+    ...renderScoreReviewSummary(scores),
     ...renderScoreBands(),
   ];
 
